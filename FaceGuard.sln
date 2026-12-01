@@ -1,0 +1,36 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{8D932270-1C21-40FA-91FA-B2EDCEFC73E3}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FaceGuard", "src\FaceGuard\FaceGuard.csproj", "{605CB5C2-B584-4B0D-B5A7-6B07BDB91067}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{6C9F15A0-81DD-4E1F-9A4D-75498F4DB3D7}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FaceGuard.Tests", "tests\FaceGuard.Tests\FaceGuard.Tests.csproj", "{D002F84B-87A7-4302-A3EB-B4E3EF9BBF44}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{605CB5C2-B584-4B0D-B5A7-6B07BDB91067}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{605CB5C2-B584-4B0D-B5A7-6B07BDB91067}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{605CB5C2-B584-4B0D-B5A7-6B07BDB91067}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{605CB5C2-B584-4B0D-B5A7-6B07BDB91067}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D002F84B-87A7-4302-A3EB-B4E3EF9BBF44}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D002F84B-87A7-4302-A3EB-B4E3EF9BBF44}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D002F84B-87A7-4302-A3EB-B4E3EF9BBF44}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D002F84B-87A7-4302-A3EB-B4E3EF9BBF44}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{605CB5C2-B584-4B0D-B5A7-6B07BDB91067} = {8D932270-1C21-40FA-91FA-B2EDCEFC73E3}
+		{D002F84B-87A7-4302-A3EB-B4E3EF9BBF44} = {6C9F15A0-81DD-4E1F-9A4D-75498F4DB3D7}
+	EndGlobalSection
+EndGlobal
