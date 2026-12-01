@@ -55,6 +55,22 @@ public sealed class MainForm : Form
     private readonly CheckBox _startMinimizedCheck;
     private readonly CheckBox _startWithWindowsCheck;
 
+    private readonly CheckBox _blackoutCheck;
+    private readonly CheckBox _displayOffCheck;
+    private readonly NumericUpDown _maxBlackoutInput;
+    private readonly CheckBox _telegramCheck;
+    private readonly TextBox _telegramTokenBox;
+    private readonly TextBox _telegramChatIdBox;
+    private readonly Button _detectChatIdButton;
+    private readonly Button _sendTestButton;
+    private readonly Label _telegramStatusLabel;
+
+    private readonly BlackoutOverlay _overlay = new();
+    private readonly System.Windows.Forms.Timer _blackoutTimer;
+    private const uint BlackoutInputIgnoreMs = 2000;
+    private static readonly TimeSpan IntruderAlertCooldown = TimeSpan.FromSeconds(60);
+    private DateTimeOffset _lastIntruderAlertUtc = DateTimeOffset.MinValue;
+
     private readonly NotifyIcon _trayIcon;
     private readonly ToolStripMenuItem _trayPauseMenuItem;
 
@@ -73,6 +89,7 @@ public sealed class MainForm : Form
             TimeProvider.System,
             _settings.AbsenceTimeoutSeconds,
             _settings.HasEnrolledProfile);
+        _monitor.ConfigureBlackout(_settings.BlackoutModeEnabled, _settings.MaxBlackoutMinutes);
 
         _greenIcon = TrayIconFactory.CreateAppIcon(Color.FromArgb(34, 197, 94));
         _amberIcon = TrayIconFactory.CreateAppIcon(Color.FromArgb(245, 158, 11));
@@ -268,9 +285,9 @@ public sealed class MainForm : Form
 
         var timeoutCaption = new Label
         {
-            Text = "Lock after absence (sec):",
+            Text = "Blackout / lock after absence (sec):",
             Location = new System.Drawing.Point(14, 46),
-            Size = new System.Drawing.Size(185, 24),
+            Size = new System.Drawing.Size(260, 24),
             ForeColor = Color.Gainsboro
         };
 
@@ -371,16 +388,134 @@ public sealed class MainForm : Form
             _startMonitoringCheck, _startMinimizedCheck, _startWithWindowsCheck
         ]);
 
+        // Blackout & Intruder Alerts Card
+        var alertsCard = CreateCard(390, 334);
+        var alertsTitle = new Label
+        {
+            Text = "Blackout & Intruder Alerts",
+            Location = new System.Drawing.Point(14, 12),
+            Size = new System.Drawing.Size(360, 24),
+            Font = new Font("Segoe UI Semibold", 10.5f),
+            ForeColor = Color.White
+        };
+
+        _blackoutCheck = new CheckBox
+        {
+            Text = "Black out screen instead of locking (keeps watching)",
+            Location = new System.Drawing.Point(14, 42),
+            Size = new System.Drawing.Size(360, 22),
+            Checked = _settings.BlackoutModeEnabled,
+            ForeColor = Color.Gainsboro
+        };
+        _blackoutCheck.CheckedChanged += OnAlertSettingsChanged;
+
+        _displayOffCheck = new CheckBox
+        {
+            Text = "Turn the display off during blackout",
+            Location = new System.Drawing.Point(14, 68),
+            Size = new System.Drawing.Size(360, 22),
+            Checked = _settings.BlackoutTurnsDisplayOff,
+            ForeColor = Color.Gainsboro
+        };
+        _displayOffCheck.CheckedChanged += OnAlertSettingsChanged;
+
+        var maxBlackoutCaption = new Label
+        {
+            Text = "Real Windows lock after blackout (min):",
+            Location = new System.Drawing.Point(14, 100),
+            Size = new System.Drawing.Size(260, 24),
+            ForeColor = Color.Gainsboro
+        };
+
+        _maxBlackoutInput = new NumericUpDown
+        {
+            Location = new System.Drawing.Point(280, 96),
+            Size = new System.Drawing.Size(94, 28),
+            Minimum = 1,
+            Maximum = 120,
+            Value = _settings.MaxBlackoutMinutes,
+            BackColor = Color.FromArgb(55, 65, 81),
+            ForeColor = Color.White
+        };
+        _maxBlackoutInput.ValueChanged += OnAlertSettingsChanged;
+
+        _telegramCheck = new CheckBox
+        {
+            Text = "Send intruder photo to Telegram",
+            Location = new System.Drawing.Point(14, 134),
+            Size = new System.Drawing.Size(360, 22),
+            Checked = _settings.TelegramAlertsEnabled,
+            ForeColor = Color.Gainsboro
+        };
+        _telegramCheck.CheckedChanged += OnAlertSettingsChanged;
+
+        var tokenCaption = new Label
+        {
+            Text = "Bot token:",
+            Location = new System.Drawing.Point(14, 168),
+            Size = new System.Drawing.Size(90, 24),
+            ForeColor = Color.Gainsboro
+        };
+
+        _telegramTokenBox = new TextBox
+        {
+            Location = new System.Drawing.Point(110, 164),
+            Size = new System.Drawing.Size(264, 28),
+            UseSystemPasswordChar = true,
+            Text = SecretProtector.Unprotect(_settings.TelegramBotTokenProtected) ?? "",
+            BackColor = Color.FromArgb(55, 65, 81),
+            ForeColor = Color.White
+        };
+        _telegramTokenBox.TextChanged += OnAlertSettingsChanged;
+
+        var chatIdCaption = new Label
+        {
+            Text = "Chat ID:",
+            Location = new System.Drawing.Point(14, 202),
+            Size = new System.Drawing.Size(90, 24),
+            ForeColor = Color.Gainsboro
+        };
+
+        _telegramChatIdBox = new TextBox
+        {
+            Location = new System.Drawing.Point(110, 198),
+            Size = new System.Drawing.Size(264, 28),
+            Text = _settings.TelegramChatId ?? "",
+            BackColor = Color.FromArgb(55, 65, 81),
+            ForeColor = Color.White
+        };
+        _telegramChatIdBox.TextChanged += OnAlertSettingsChanged;
+
+        _detectChatIdButton = CreateActionButton("Detect Chat ID", Color.FromArgb(55, 65, 81), 14, 236, 174);
+        _detectChatIdButton.Click += OnDetectChatIdClick;
+
+        _sendTestButton = CreateActionButton("Send Test Message", Color.FromArgb(37, 99, 235), 200, 236, 174);
+        _sendTestButton.Click += OnSendTestClick;
+
+        _telegramStatusLabel = new Label
+        {
+            Text = "Create a bot with @BotFather, paste its token, send your bot any message, then click Detect Chat ID.",
+            Location = new System.Drawing.Point(14, 278),
+            Size = new System.Drawing.Size(360, 48),
+            ForeColor = Color.FromArgb(156, 163, 175)
+        };
+
+        alertsCard.Controls.AddRange([
+            alertsTitle, _blackoutCheck, _displayOffCheck, maxBlackoutCaption, _maxBlackoutInput,
+            _telegramCheck, tokenCaption, _telegramTokenBox, chatIdCaption, _telegramChatIdBox,
+            _detectChatIdButton, _sendTestButton, _telegramStatusLabel
+        ]);
+
         // Windows Hello Info Card
         var infoLabel = new Label
         {
-            Text = "How lock & unlock work: FaceGuard locks Windows automatically when your enrolled face is absent for the configured timeout (15s default), and immediately releases the webcam so Windows Hello Face (or your Windows PIN) can unlock your PC. Monitoring resumes automatically on sign-in.",
-            Size = new System.Drawing.Size(390, 74),
+            Text = "How it works: when your face is absent for the timeout, the screen blacks out while the camera keeps watching. When you come back, the screen turns on instantly. If someone else appears (their photo goes to Telegram), someone uses the keyboard/mouse, or the blackout runs too long, Windows is locked for real and Windows Hello / your PIN unlocks it.",
+            Size = new System.Drawing.Size(390, 96),
             Padding = new Padding(4),
             ForeColor = Color.FromArgb(156, 163, 175)
         };
 
-        sidePanel.Controls.AddRange([statusCard, profileCard, settingsCard, infoLabel]);
+        sidePanel.Controls.AddRange([statusCard, profileCard, settingsCard, alertsCard, infoLabel]);
 
         rootLayout.Controls.Add(previewCard, 0, 0);
         rootLayout.Controls.Add(sidePanel, 1, 0);
@@ -407,7 +542,13 @@ public sealed class MainForm : Form
         _monitor.StatusChanged += OnMonitorStatusChanged;
         SystemEvents.SessionSwitch += OnSessionSwitch;
 
+        _blackoutTimer = new System.Windows.Forms.Timer { Interval = 250 };
+        _blackoutTimer.Tick += OnBlackoutTimerTick;
+        _blackoutTimer.Start();
+
         RefreshProfileAndPinLabels();
+        _displayOffCheck.Enabled = _settings.BlackoutModeEnabled;
+        _maxBlackoutInput.Enabled = _settings.BlackoutModeEnabled;
 
         if (startMinimized || _settings.StartMinimizedToTray)
         {
@@ -459,6 +600,10 @@ public sealed class MainForm : Form
 
         SystemEvents.SessionSwitch -= OnSessionSwitch;
         _monitor.StatusChanged -= OnMonitorStatusChanged;
+
+        _blackoutTimer.Stop();
+        _blackoutTimer.Dispose();
+        _overlay.Dispose();
 
         _workerCts.Cancel();
         try
@@ -531,6 +676,8 @@ public sealed class MainForm : Form
                     capture = OpenCamera(_activeCameraIndex);
                     if (capture is null)
                     {
+                        // Can't watch for the owner or intruders without a camera: fall back to a real lock.
+                        _monitor.EscalateBlackout("Camera unavailable during blackout");
                         UpdatePreviewStatus($"No webcam available at index {_activeCameraIndex}. Retrying...");
                         Thread.Sleep(1000);
                         continue;
@@ -624,7 +771,11 @@ public sealed class MainForm : Form
             DrawFaceOverlay(annotated, face, color, label);
         }
 
-        _monitor.EvaluateFrame(faceDetected, matchedOwner, bestSimilarity);
+        PresenceStatus status = _monitor.EvaluateFrame(faceDetected, matchedOwner, bestSimilarity);
+        if (status.IntruderDetected)
+        {
+            HandleIntruder(frame);
+        }
 
         string info = enrolledSnapshot.Count == 0
             ? "No face profile enrolled yet. Click 'Enroll Face' to start."
@@ -635,6 +786,83 @@ public sealed class MainForm : Form
                     : "No face detected — absence timer counting down";
 
         PushPreviewBitmap(annotated, info);
+    }
+
+    /// <summary>
+    /// Saves a photo of the unrecognized person under %LocalAppData%\FaceGuard\Intruders and, if configured,
+    /// sends it to Telegram in the background (retrying while offline). Runs on the camera thread.
+    /// </summary>
+    private void HandleIntruder(Mat frame)
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        if (now - _lastIntruderAlertUtc < IntruderAlertCooldown)
+        {
+            return;
+        }
+        _lastIntruderAlertUtc = now;
+
+        Cv2.ImEncode(".jpg", frame, out byte[] jpeg, new ImageEncodingParam(ImwriteFlags.JpegQuality, 90));
+
+        DateTime localTime = DateTime.Now;
+        try
+        {
+            string dir = Path.Combine(Path.GetDirectoryName(SettingsStore.GetDefaultSettingsPath())!, "Intruders");
+            Directory.CreateDirectory(dir);
+            File.WriteAllBytes(Path.Combine(dir, $"intruder_{localTime:yyyyMMdd_HHmmss}.jpg"), jpeg);
+        }
+        catch
+        {
+            // Saving locally is best-effort; still try to send the alert.
+        }
+
+        bool enabled;
+        string? token;
+        string? chatId;
+        lock (_settingsLock)
+        {
+            enabled = _settings.TelegramAlertsEnabled;
+            token = SecretProtector.Unprotect(_settings.TelegramBotTokenProtected);
+            chatId = _settings.TelegramChatId;
+        }
+
+        if (!enabled || string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(chatId))
+        {
+            return;
+        }
+
+        string caption = $"⚠️ FaceGuard: unrecognized person at {Environment.MachineName} on {localTime:yyyy-MM-dd HH:mm:ss}. Windows has been locked.";
+        CancellationToken ct = _workerCts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            TimeSpan[] retryDelays = [TimeSpan.Zero, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(5)];
+            foreach (TimeSpan delay in retryDelays)
+            {
+                try
+                {
+                    await Task.Delay(delay, ct);
+                    await TelegramNotifier.SendPhotoAsync(token, chatId, jpeg, caption, ct);
+                    return;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch
+                {
+                    // Network down or Telegram error: retry with backoff. The photo is also saved locally.
+                }
+            }
+        }, ct);
+    }
+
+    private void OnBlackoutTimerTick(object? sender, EventArgs e)
+    {
+        if (_overlay.IsActive && _overlay.HasInputSinceShown(BlackoutInputIgnoreMs))
+        {
+            _monitor.NotifyBlackoutInput();
+        }
+        _monitor.EvaluateTimers();
     }
 
     private void HandleEnrollmentFrame(Mat rawFrame, Mat annotated, List<FaceDetection> faces)
@@ -813,8 +1041,31 @@ public sealed class MainForm : Form
         _countdownBar.Value = barValue;
         _countdownLabel.Text = $"{status.SecondsRemaining:0.0}s";
 
+        bool wantBlackout = status.State == MonitorState.Blackout;
+        if (wantBlackout && !_overlay.IsActive)
+        {
+            bool turnDisplayOff;
+            lock (_settingsLock)
+            {
+                turnDisplayOff = _settings.BlackoutTurnsDisplayOff;
+            }
+            _overlay.Show(turnDisplayOff);
+        }
+        else if (!wantBlackout && _overlay.IsActive)
+        {
+            // Owner verified: bring the screen straight back. Otherwise (real lock / pause) leave it to Windows.
+            _overlay.Hide(wakeDisplay: status.State == MonitorState.Monitoring);
+        }
+
         switch (status.State)
         {
+            case MonitorState.Blackout:
+                _stateBadge.Text = "BLACKOUT — WATCHING";
+                _stateBadge.ForeColor = Color.FromArgb(167, 139, 250);
+                _trayIcon.Icon = _amberIcon;
+                _trayIcon.Text = "FaceGuard — Blackout (watching for you)";
+                break;
+
             case MonitorState.Monitoring:
                 _stateBadge.Text = status.EnrolledFaceMatched ? "VERIFIED" : "ABSENT — COUNTING DOWN";
                 _stateBadge.ForeColor = status.EnrolledFaceMatched
@@ -923,14 +1174,14 @@ public sealed class MainForm : Form
 
     private void OnToggleEnableClick(object? sender, EventArgs e)
     {
-        ApplyProtectionEnabled(_monitor.State != MonitorState.Monitoring);
+        ApplyProtectionEnabled(_monitor.State is not (MonitorState.Monitoring or MonitorState.Blackout));
     }
 
     private void ApplyProtectionEnabled(bool enable)
     {
         if (!enable)
         {
-            if (_monitor.State == MonitorState.Monitoring && !RequirePinIfConfigured("disable FaceGuard"))
+            if (_monitor.State is (MonitorState.Monitoring or MonitorState.Blackout) && !RequirePinIfConfigured("disable FaceGuard"))
             {
                 _enableSwitch.SetCheckedSilently(true);
                 return;
@@ -1016,6 +1267,91 @@ public sealed class MainForm : Form
         }
 
         _monitor.Configure(timeout, hasProfile);
+    }
+
+    private void OnAlertSettingsChanged(object? sender, EventArgs e)
+    {
+        bool blackoutEnabled = _blackoutCheck.Checked;
+        int maxMinutes = (int)_maxBlackoutInput.Value;
+        lock (_settingsLock)
+        {
+            _settings.BlackoutModeEnabled = blackoutEnabled;
+            _settings.BlackoutTurnsDisplayOff = _displayOffCheck.Checked;
+            _settings.MaxBlackoutMinutes = maxMinutes;
+            _settings.TelegramAlertsEnabled = _telegramCheck.Checked;
+            _settings.TelegramBotTokenProtected = SecretProtector.Protect(_telegramTokenBox.Text);
+            _settings.TelegramChatId = _telegramChatIdBox.Text;
+            _settingsStore.Save(_settings);
+        }
+        _displayOffCheck.Enabled = blackoutEnabled;
+        _maxBlackoutInput.Enabled = blackoutEnabled;
+        _monitor.ConfigureBlackout(blackoutEnabled, maxMinutes);
+    }
+
+    private async void OnDetectChatIdClick(object? sender, EventArgs e)
+    {
+        string token = _telegramTokenBox.Text.Trim();
+        if (!TelegramNotifier.LooksLikeBotToken(token))
+        {
+            SetTelegramStatus("Paste your bot token first (from @BotFather, looks like 123456:ABC...).", isError: true);
+            return;
+        }
+
+        _detectChatIdButton.Enabled = false;
+        SetTelegramStatus("Looking for your chat...", isError: false);
+        try
+        {
+            (string ChatId, string Name)? chat = await TelegramNotifier.FindLatestChatAsync(token);
+            if (chat is null)
+            {
+                SetTelegramStatus("No messages found. Open your bot in Telegram, press Start (or send it any message), then click Detect Chat ID again.", isError: true);
+                return;
+            }
+
+            _telegramChatIdBox.Text = chat.Value.ChatId;
+            SetTelegramStatus($"Found chat with {chat.Value.Name} (ID {chat.Value.ChatId}). Click Send Test Message to confirm.", isError: false);
+        }
+        catch (Exception ex)
+        {
+            SetTelegramStatus(ex.Message, isError: true);
+        }
+        finally
+        {
+            _detectChatIdButton.Enabled = true;
+        }
+    }
+
+    private async void OnSendTestClick(object? sender, EventArgs e)
+    {
+        string token = _telegramTokenBox.Text.Trim();
+        string chatId = _telegramChatIdBox.Text.Trim();
+        if (!TelegramNotifier.LooksLikeBotToken(token) || chatId.Length == 0)
+        {
+            SetTelegramStatus("Enter both the bot token and the chat ID first.", isError: true);
+            return;
+        }
+
+        _sendTestButton.Enabled = false;
+        SetTelegramStatus("Sending test message...", isError: false);
+        try
+        {
+            await TelegramNotifier.SendMessageAsync(token, chatId, $"✅ FaceGuard on {Environment.MachineName} is connected. Intruder photos will be sent here.");
+            SetTelegramStatus("Test message sent. Check Telegram.", isError: false);
+        }
+        catch (Exception ex)
+        {
+            SetTelegramStatus(ex.Message, isError: true);
+        }
+        finally
+        {
+            _sendTestButton.Enabled = true;
+        }
+    }
+
+    private void SetTelegramStatus(string text, bool isError)
+    {
+        _telegramStatusLabel.Text = text;
+        _telegramStatusLabel.ForeColor = isError ? Color.FromArgb(248, 113, 113) : Color.FromArgb(134, 239, 172);
     }
 
     private void OnCameraIndexChanged(object? sender, EventArgs e)
